@@ -10,6 +10,8 @@ dependencies = [
     "jinja2",
     "python-dotenv",
     "python-multipart",
+    "sqlalchemy",
+    "reportlab",
     # AutoAgent optimization loop (opzionale)
     "claude-agent-sdk",
     "harbor",

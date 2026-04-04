@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ninnAInanna — Libreria storie</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/libreria.css" />
+</head>
+<body>
+  <div class="container lib-container">
+
+    <header>
+      <a href="/" class="back-link">← Crea una storia</a>
+      <h1>🌙 ninnAInanna</h1>
+      <p class="subtitle">Le storie più amate dai bambini</p>
+      <div id="statsBar" class="stats-bar"></div>
+    </header>
+
+    <!-- Filtri e ordinamento -->
+    <div class="lib-toolbar">
+      <div class="filter-group">
+        <button class="filter-btn active" data-sort="likes">❤️ Più popolari</button>
+        <button class="filter-btn" data-sort="recenti">🕐 Più recenti</button>
+      </div>
+      <div class="filter-group">
+        <select id="langFilter">
+          <option value="">🌍 Tutte le lingue</option>
+          <option value="Italiano">🇮🇹 Italiano</option>
+          <option value="Inglese">🇬🇧 English</option>
+          <option value="Francese">🇫🇷 Français</option>
+          <option value="Spagnolo">🇪🇸 Español</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Griglia storie -->
+    <div id="storiesGrid" class="stories-grid">
+      <div class="loading-spinner">Caricamento storie…</div>
+    </div>
+
+    <div id="emptyState" class="empty-state hidden">
+      <p>🌙 Nessuna storia ancora.<br>
+        <a href="/">Crea la prima!</a>
+      </p>
+    </div>
+
+  </div>
+
+  <!-- Modal lettura storia -->
+  <div id="storyModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-box">
+      <button class="modal-close" id="modalClose" aria-label="Chiudi">✕</button>
+
+      <div id="modalContent" class="modal-content">
+        <div id="modalStory" class="story-output"></div>
+      </div>
+
+      <!-- Azioni storia -->
+      <div class="modal-actions">
+        <button class="btn-action btn-like" id="modalLikeBtn">
+          <span id="modalLikeIcon">🤍</span>
+          <span id="modalLikeCount">0</span>
+        </button>
+        <button class="btn-action btn-audio" id="modalPlayBtn">▶ Ascolta</button>
+        <button class="btn-action btn-audio hidden" id="modalPauseBtn">⏸ Pausa</button>
+        <button class="btn-action btn-audio hidden" id="modalStopBtn">⏹ Ferma</button>
+
+        <div class="merch-group">
+          <button class="btn-action btn-merch btn-pdf" id="modalPdfBtn">
+            📄 Scarica PDF
+          </button>
+          <button class="btn-action btn-merch btn-book" id="modalBookBtn">
+            📖 Crea libro
+          </button>
+          <button class="btn-action btn-merch btn-plush" id="modalPlushBtn">
+            🧸 Crea peluche
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal interesse merchandising (libro fisico o peluche) -->
+  <div id="merchModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="merchBackdrop"></div>
+    <div class="modal-box modal-box--sm">
+      <button class="modal-close" id="merchClose">✕</button>
+      <div id="merchHero" class="plush-hero"></div>
+      <h2 id="merchTitle"></h2>
+      <p id="merchDesc" class="modal-desc"></p>
+      <p class="plush-soon">In arrivo — lascia la tua email per essere tra i primi:</p>
+      <form id="merchForm" class="plush-form">
+        <input type="email" id="merchEmail" placeholder="tua@email.it" required />
+        <button type="submit">Avvisami 🎉</button>
+      </form>
+      <p id="merchThanks" class="plush-thanks hidden">✅ Registrato! Ti avviseremo appena sarà disponibile.</p>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script>
+    let currentStory = null;
+    let likedIds = new Set(JSON.parse(localStorage.getItem('liked') || '[]'));
+    let sort = 'likes';
+    let langFilter = '';
+
+    /* ── Stats ── */
+    async function loadStats() {
+      const res = await fetch('/libreria/stats');
+      const d = await res.json();
+      document.getElementById('statsBar').textContent =
+        `${d.total_stories} storie pubblicate · ${d.total_likes} ❤️ ricevuti`;
+    }
+
+    /* ── Load stories ── */
+    async function loadStories() {
+      const grid = document.getElementById('storiesGrid');
+      const empty = document.getElementById('emptyState');
+      grid.innerHTML = '<div class="loading-spinner">Caricamento…</div>';
+
+      let url = `/libreria/storie?sort=${sort}`;
+      if (langFilter) url += `&lang=${encodeURIComponent(langFilter)}`;
+
+      const res = await fetch(url);
+      const stories = await res.json();
+
+      if (!stories.length) {
+        grid.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      grid.innerHTML = stories.map(cardHTML).join('');
+
+      grid.querySelectorAll('.story-card').forEach(card => {
+        card.addEventListener('click', () => {
+          const id = parseInt(card.dataset.id);
+          openStory(stories.find(s => s.id === id));
+        });
+      });
+    }
+
+    function cardHTML(s) {
+      const tags = s.tags.slice(0, 3).map(t => `<span class="tag">${t}</span>`).join('');
+      const liked = likedIds.has(s.id);
+      const preview = s.preview.replace(/^#.*\n/, '').replace(/[*_#`]/g, '').slice(0, 120) + '…';
+      return `
+        <div class="story-card" data-id="${s.id}">
+          <div class="card-top">
+            <span class="card-char">🌟 ${s.character}</span>
+            <span class="card-lang">${langEmoji(s.language)}</span>
+          </div>
+          <h3 class="card-title">${s.title}</h3>
+          <p class="card-preview">${preview}</p>
+          <div class="card-footer">
+            <span class="card-age">${s.age_group}</span>
+            <div class="card-tags">${tags}</div>
+            <span class="card-likes ${liked ? 'liked' : ''}">${liked ? '❤️' : '🤍'} ${s.likes}</span>
+          </div>
+        </div>`;
+    }
+
+    function langEmoji(lang) {
+      return {Italiano:'🇮🇹', Inglese:'🇬🇧', Francese:'🇫🇷', Spagnolo:'🇪🇸'}[lang] || '🌍';
+    }
+
+    /* ── Open story modal ── */
+    function openStory(story) {
+      currentStory = story;
+      stopSpeech();
+
+      document.getElementById('modalStory').innerHTML = marked.parse(story.content_md);
+      document.getElementById('modalLikeCount').textContent = story.likes;
+      const liked = likedIds.has(story.id);
+      document.getElementById('modalLikeIcon').textContent = liked ? '❤️' : '🤍';
+
+      setAudioBtns('idle');
+      document.getElementById('storyModal').classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeStory() {
+      stopSpeech();
+      document.getElementById('storyModal').classList.add('hidden');
+      document.body.style.overflow = '';
+      currentStory = null;
+    }
+
+    document.getElementById('modalClose').addEventListener('click', closeStory);
+    document.getElementById('modalBackdrop').addEventListener('click', closeStory);
+
+    /* ── Like ── */
+    document.getElementById('modalLikeBtn').addEventListener('click', async () => {
+      if (!currentStory) return;
+      if (likedIds.has(currentStory.id)) return;
+
+      const res = await fetch(`/libreria/${currentStory.id}/like`, { method: 'POST' });
+      const d = await res.json();
+      currentStory.likes = d.likes;
+      likedIds.add(currentStory.id);
+      localStorage.setItem('liked', JSON.stringify([...likedIds]));
+
+      document.getElementById('modalLikeCount').textContent = d.likes;
+      document.getElementById('modalLikeIcon').textContent = '❤️';
+      document.getElementById('modalLikeBtn').classList.add('liked');
+      loadStories();
+    });
+
+    /* ── PDF download ── */
+    document.getElementById('modalPdfBtn').addEventListener('click', () => {
+      if (!currentStory) return;
+      window.location.href = `/libreria/${currentStory.id}/libro.pdf`;
+    });
+
+    /* ── Merchandising modals (libro fisico + peluche) ── */
+    const MERCH_CONFIG = {
+      libro: {
+        hero: '📖',
+        title: (char) => `Crea il libro di ${char}`,
+        desc: 'Trasforma questa storia in un libro stampato, rilegato e spedito a casa tua. Perfetto come regalo.',
+        tipo: 'libro',
+      },
+      peluche: {
+        hero: '🧸',
+        title: (char) => `Crea il peluche di ${char}`,
+        desc: 'Trasforma il personaggio della storia in un peluche unico da regalare al tuo bambino.',
+        tipo: 'peluche',
+      },
+    };
+
+    let currentMerchTipo = null;
+
+    function openMerchModal(tipo) {
+      if (!currentStory) return;
+      const cfg = MERCH_CONFIG[tipo];
+      currentMerchTipo = tipo;
+      document.getElementById('merchHero').textContent = cfg.hero;
+      document.getElementById('merchTitle').textContent = cfg.title(currentStory.character);
+      document.getElementById('merchDesc').textContent = cfg.desc;
+      document.getElementById('merchForm').classList.remove('hidden');
+      document.getElementById('merchThanks').classList.add('hidden');
+      document.getElementById('merchEmail').value = '';
+      document.getElementById('merchModal').classList.remove('hidden');
+    }
+
+    document.getElementById('modalBookBtn').addEventListener('click',  () => openMerchModal('libro'));
+    document.getElementById('modalPlushBtn').addEventListener('click', () => openMerchModal('peluche'));
+
+    function closeMerchModal() { document.getElementById('merchModal').classList.add('hidden'); }
+    document.getElementById('merchClose').addEventListener('click',   closeMerchModal);
+    document.getElementById('merchBackdrop').addEventListener('click', closeMerchModal);
+
+    document.getElementById('merchForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = document.getElementById('merchEmail').value.trim();
+      if (!email || !currentStory || !currentMerchTipo) return;
+      await fetch('/interesse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, tipo: currentMerchTipo, character: currentStory.character, story_id: currentStory.id }),
+      });
+      document.getElementById('merchForm').classList.add('hidden');
+      document.getElementById('merchThanks').classList.remove('hidden');
+    });
+
+    /* ── Filters ── */
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        sort = btn.dataset.sort;
+        loadStories();
+      });
+    });
+    document.getElementById('langFilter').addEventListener('change', e => {
+      langFilter = e.target.value;
+      loadStories();
+    });
+
+    /* ── Audio ── */
+    const synth = window.speechSynthesis;
+
+    function storyPlainText() {
+      if (!currentStory) return '';
+      return currentStory.content_md
+        .replace(/#{1,6}\s/g, '').replace(/\*\*/g, '')
+        .replace(/\*/g, '').replace(/---/g, '').trim();
+    }
+
+    function setAudioBtns(state) {
+      document.getElementById('modalPlayBtn').classList.toggle('hidden', state === 'playing');
+      document.getElementById('modalPauseBtn').classList.toggle('hidden', state !== 'playing');
+      document.getElementById('modalStopBtn').classList.toggle('hidden', state === 'idle');
+    }
+
+    function stopSpeech() { if (synth) synth.cancel(); setAudioBtns('idle'); }
+
+    document.getElementById('modalPlayBtn').addEventListener('click', () => {
+      if (!currentStory || !synth) return;
+      if (synth.paused) { synth.resume(); setAudioBtns('playing'); return; }
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(storyPlainText());
+      utter.rate = 0.9; utter.pitch = 1.05; utter.lang = 'it-IT';
+      utter.onend = utter.onerror = () => setAudioBtns('idle');
+      synth.speak(utter);
+      setAudioBtns('playing');
+    });
+    document.getElementById('modalPauseBtn').addEventListener('click', () => {
+      if (synth?.speaking && !synth.paused) { synth.pause(); setAudioBtns('paused'); }
+    });
+    document.getElementById('modalStopBtn').addEventListener('click', stopSpeech);
+
+    /* ── Init ── */
+    loadStats();
+    loadStories();
+  </script>
+</body>
+</html>

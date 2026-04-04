@@ -11,6 +11,7 @@
     <header>
       <h1>🌙 ninnAInanna</h1>
       <p class="subtitle">Crea una storia della buonanotte personalizzata per il tuo bambino</p>
+      <a href="/libreria" class="lib-link">📚 Libreria storie →</a>
     </header>
 
     <main>
@@ -58,8 +59,8 @@
         </button>
       </form>
 
+      <!-- Storia generata -->
       <section id="storySection" class="hidden">
-        <!-- Toolbar azioni -->
         <div class="story-toolbar">
           <!-- Audio -->
           <div class="toolbar-group audio-group">
@@ -72,10 +73,10 @@
               <label>🐇</label>
             </div>
           </div>
-
-          <!-- Salva / Stampa -->
+          <!-- Azioni -->
           <div class="toolbar-group">
-            <button id="downloadBtn" class="btn-icon" title="Scarica la storia">💾 Salva</button>
+            <button id="publishBtn" class="btn-icon btn-publish">🌍 Pubblica</button>
+            <button id="downloadBtn" class="btn-icon" title="Scarica .md">💾 Salva</button>
             <button id="printBtn" class="btn-icon" title="Stampa / Salva PDF">🖨 Stampa</button>
             <button id="copyBtn" class="btn-icon" title="Copia testo">📋 Copia</button>
             <button id="newBtn" class="btn-icon btn-new">🔄 Nuova</button>
@@ -86,55 +87,85 @@
           ⚠️ Il tuo browser non supporta la sintesi vocale. Prova Chrome o Safari.
         </div>
 
-        <!-- Storia -->
         <div id="storyOutput" class="story-output"></div>
       </section>
     </main>
   </div>
 
-  <!-- Contenuto solo per la stampa -->
+  <!-- Area stampa (solo @media print) -->
   <div id="printArea" class="print-only"></div>
+
+  <!-- Modal pubblicazione -->
+  <div id="publishModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="pubBackdrop"></div>
+    <div class="modal-box modal-box--sm">
+      <button class="modal-close" id="pubClose">✕</button>
+      <h2>Pubblica nella libreria</h2>
+      <p class="modal-desc">La storia sarà pubblica <strong>senza il nome reale del bambino</strong>. Scegli un nome per il personaggio.</p>
+
+      <div class="pub-form">
+        <div class="field">
+          <label for="pubCharacter">Nome del personaggio pubblico</label>
+          <input type="text" id="pubCharacter" placeholder="es. Luna, Stellino, Marco il Coraggioso…" />
+        </div>
+        <div class="field">
+          <label for="pubTags">Tag tematici</label>
+          <input type="text" id="pubTags" placeholder="es. unicorni, magia, avventura" />
+          <span class="hint">Separati da virgola — aiutano altri genitori a trovare la storia</span>
+        </div>
+      </div>
+
+      <button id="pubConfirm" class="btn-publish-confirm">🌍 Pubblica ora</button>
+      <p id="pubSuccess" class="pub-success hidden">✅ Storia pubblicata! <a href="/libreria">Vedi in libreria →</a></p>
+      <p id="pubError" class="pub-error hidden">Si è verificato un errore. Riprova.</p>
+    </div>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script>
     /* ── Refs ── */
-    const form         = document.getElementById('storyForm');
-    const storySection = document.getElementById('storySection');
-    const storyOutput  = document.getElementById('storyOutput');
-    const submitBtn    = document.getElementById('submitBtn');
-    const btnText      = document.getElementById('btnText');
-    const btnLoader    = document.getElementById('btnLoader');
-    const copyBtn      = document.getElementById('copyBtn');
-    const newBtn       = document.getElementById('newBtn');
-    const downloadBtn  = document.getElementById('downloadBtn');
-    const printBtn     = document.getElementById('printBtn');
-    const playBtn      = document.getElementById('playBtn');
-    const pauseBtn     = document.getElementById('pauseBtn');
-    const stopBtn      = document.getElementById('stopBtn');
-    const speedRange   = document.getElementById('speedRange');
-    const ttsWarning   = document.getElementById('ttsWarning');
-    const printArea    = document.getElementById('printArea');
+    const form          = document.getElementById('storyForm');
+    const storySection  = document.getElementById('storySection');
+    const storyOutput   = document.getElementById('storyOutput');
+    const submitBtn     = document.getElementById('submitBtn');
+    const btnText       = document.getElementById('btnText');
+    const btnLoader     = document.getElementById('btnLoader');
+    const copyBtn       = document.getElementById('copyBtn');
+    const newBtn        = document.getElementById('newBtn');
+    const downloadBtn   = document.getElementById('downloadBtn');
+    const printBtn      = document.getElementById('printBtn');
+    const publishBtn    = document.getElementById('publishBtn');
+    const printArea     = document.getElementById('printArea');
+    const playBtn       = document.getElementById('playBtn');
+    const pauseBtn      = document.getElementById('pauseBtn');
+    const stopBtn       = document.getElementById('stopBtn');
+    const speedRange    = document.getElementById('speedRange');
+    const ttsWarning    = document.getElementById('ttsWarning');
 
     let fullText = '';
     let childName = '';
     let storyLangCode = 'it';
+    let childEta = 5;
+    let childInteressi = '';
+    let storyLang = 'Italiano';
 
     /* ── Story generation ── */
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       stopSpeech();
 
+      childName      = document.getElementById('nome').value.trim();
+      childEta       = parseInt(document.getElementById('eta').value);
+      childInteressi = document.getElementById('interessi').value.trim();
+      storyLang      = document.getElementById('lingua').value;
+      const langSel  = document.getElementById('lingua');
+      storyLangCode  = langSel.options[langSel.selectedIndex].dataset.lang || 'it';
+
       const payload = {
-        nome: document.getElementById('nome').value.trim(),
-        eta: parseInt(document.getElementById('eta').value),
-        interessi: document.getElementById('interessi').value.trim(),
-        lingua: document.getElementById('lingua').value,
+        nome: childName, eta: childEta, interessi: childInteressi,
+        lingua: storyLang,
         richiesta_speciale: document.getElementById('richiesta_speciale').value.trim(),
       };
-
-      childName = payload.nome;
-      const langSelect = document.getElementById('lingua');
-      storyLangCode = langSelect.options[langSelect.selectedIndex].dataset.lang || 'it';
 
       fullText = '';
       storyOutput.innerHTML = '';
@@ -144,6 +175,7 @@
       btnText.classList.add('hidden');
       btnLoader.classList.remove('hidden');
       setAudioBtns('idle');
+      document.getElementById('pubSuccess').classList.add('hidden');
 
       try {
         const res = await fetch('/genera', {
@@ -152,23 +184,16 @@
           body: JSON.stringify(payload),
         });
         if (!res.ok) throw new Error();
-
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
-
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          const chunk = decoder.decode(value);
-          for (const line of chunk.split('\n')) {
+          for (const line of decoder.decode(value).split('\n')) {
             if (!line.startsWith('data: ')) continue;
             const data = line.slice(6);
             if (data === '[DONE]') break;
-            try {
-              const { text } = JSON.parse(data);
-              fullText += text;
-              storyOutput.innerHTML = marked.parse(fullText);
-            } catch (_) {}
+            try { const { text } = JSON.parse(data); fullText += text; storyOutput.innerHTML = marked.parse(fullText); } catch (_) {}
           }
         }
       } catch {
@@ -199,16 +224,12 @@
       URL.revokeObjectURL(a.href);
     });
 
-    /* ── Print / Save PDF ── */
+    /* ── Print ── */
     printBtn.addEventListener('click', () => {
       if (!fullText) return;
-      // Popola l'area di stampa con HTML renderizzato
-      printArea.innerHTML = `
-        <div class="print-header">
-          <h1>🌙 ninnAInanna</h1>
-        </div>
-        ${marked.parse(fullText)}
-      `;
+      document.getElementById('printArea').innerHTML = `
+        <div class="print-header"><h1>🌙 ninnAInanna</h1></div>
+        ${marked.parse(fullText)}`;
       window.print();
     });
 
@@ -221,38 +242,61 @@
       form.scrollIntoView({ behavior: 'smooth' });
     });
 
-    /* ── Text-to-Speech ── */
-    const synth = window.speechSynthesis;
+    /* ── Publish modal ── */
+    publishBtn.addEventListener('click', () => {
+      if (!fullText) return;
+      // Suggerisci il nome del bambino come nome personaggio (modificabile)
+      document.getElementById('pubCharacter').value = childName;
+      document.getElementById('pubTags').value = childInteressi;
+      document.getElementById('pubSuccess').classList.add('hidden');
+      document.getElementById('pubError').classList.add('hidden');
+      document.getElementById('publishModal').classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    });
 
-    if (!synth) {
-      ttsWarning.classList.remove('hidden');
-      playBtn.disabled = true;
+    function closePubModal() {
+      document.getElementById('publishModal').classList.add('hidden');
+      document.body.style.overflow = '';
     }
+    document.getElementById('pubClose').addEventListener('click', closePubModal);
+    document.getElementById('pubBackdrop').addEventListener('click', closePubModal);
+
+    document.getElementById('pubConfirm').addEventListener('click', async () => {
+      const character = document.getElementById('pubCharacter').value.trim();
+      const tags      = document.getElementById('pubTags').value.trim();
+      if (!character) { document.getElementById('pubCharacter').focus(); return; }
+
+      const ageGroup = childEta <= 5 ? '2-5 anni' : '6-10 anni';
+
+      try {
+        const res = await fetch('/pubblica', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content_md: fullText, character, tags, language: storyLang, age_group: ageGroup }),
+        });
+        if (!res.ok) throw new Error();
+        document.getElementById('pubConfirm').classList.add('hidden');
+        document.getElementById('pubSuccess').classList.remove('hidden');
+      } catch {
+        document.getElementById('pubError').classList.remove('hidden');
+      }
+    });
+
+    /* ── TTS ── */
+    const synth = window.speechSynthesis;
+    if (!synth) { ttsWarning.classList.remove('hidden'); playBtn.disabled = true; }
 
     function getStoryText() {
-      // Rimuove simboli Markdown per una lettura più fluida
-      return fullText
-        .replace(/#{1,6}\s/g, '')
-        .replace(/\*\*/g, '')
-        .replace(/\*/g, '')
-        .replace(/---/g, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+      return fullText.replace(/#{1,6}\s/g, '').replace(/\*\*/g, '')
+        .replace(/\*/g, '').replace(/---/g, '').replace(/\n{3,}/g, '\n\n').trim();
     }
 
-    function pickVoice(langCode) {
-      const voices = synth.getVoices();
-      // Prima scelta: voce locale nella lingua giusta
-      return (
-        voices.find(v => v.lang.startsWith(langCode) && v.localService) ||
-        voices.find(v => v.lang.startsWith(langCode)) ||
-        voices[0] ||
-        null
-      );
+    function pickVoice(lc) {
+      const v = synth.getVoices();
+      return v.find(x => x.lang.startsWith(lc) && x.localService) || v.find(x => x.lang.startsWith(lc)) || v[0] || null;
     }
 
     function setAudioBtns(state) {
-      // state: 'idle' | 'playing' | 'paused'
       playBtn.classList.toggle('hidden',  state === 'playing');
       pauseBtn.classList.toggle('hidden', state !== 'playing');
       stopBtn.classList.toggle('hidden',  state === 'idle');
@@ -260,51 +304,23 @@
 
     playBtn.addEventListener('click', () => {
       if (!fullText || !synth) return;
-
-      if (synth.paused) {
-        synth.resume();
-        setAudioBtns('playing');
-        return;
-      }
-
+      if (synth.paused) { synth.resume(); setAudioBtns('playing'); return; }
       synth.cancel();
       const utter = new SpeechSynthesisUtterance(getStoryText());
-      utter.rate  = parseFloat(speedRange.value);
-      utter.pitch = 1.05;
-      utter.lang  = storyLangCode;
-
-      // Le voci potrebbero non essere ancora caricate — riprova
-      const tryVoice = () => {
-        const v = pickVoice(storyLangCode);
-        if (v) utter.voice = v;
-      };
+      utter.rate = parseFloat(speedRange.value); utter.pitch = 1.05; utter.lang = storyLangCode;
+      const tryVoice = () => { const v = pickVoice(storyLangCode); if (v) utter.voice = v; };
       tryVoice();
-      if (synth.getVoices().length === 0) {
-        synth.addEventListener('voiceschanged', tryVoice, { once: true });
-      }
-
-      utter.onend   = () => setAudioBtns('idle');
-      utter.onerror = () => setAudioBtns('idle');
-
+      if (!synth.getVoices().length) synth.addEventListener('voiceschanged', tryVoice, { once: true });
+      utter.onend = utter.onerror = () => setAudioBtns('idle');
       synth.speak(utter);
       setAudioBtns('playing');
     });
 
     pauseBtn.addEventListener('click', () => {
-      if (synth.speaking && !synth.paused) {
-        synth.pause();
-        setAudioBtns('paused');
-      }
+      if (synth?.speaking && !synth.paused) { synth.pause(); setAudioBtns('paused'); }
     });
-
     stopBtn.addEventListener('click', stopSpeech);
-
-    function stopSpeech() {
-      if (synth) synth.cancel();
-      setAudioBtns('idle');
-    }
-
-    // Ferma audio se l'utente cambia pagina
+    function stopSpeech() { if (synth) synth.cancel(); setAudioBtns('idle'); }
     window.addEventListener('beforeunload', stopSpeech);
   </script>
 </body>

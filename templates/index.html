@@ -55,6 +55,10 @@
 
         </div>
 
+        <p class="disclaimer-inline">
+          ⚠️ Le storie sono generate da intelligenza artificiale. <strong>Il genitore è responsabile di leggere e verificare ogni storia prima di condividerla con il bambino.</strong>
+        </p>
+
         <div class="generate-btns">
           <button type="submit" id="submitBtn" class="btn-generate-main">
             <span id="btnText">✨ Genera anteprima gratuita</span>
@@ -128,6 +132,37 @@
 
   <!-- Area stampa (solo @media print) -->
   <div id="printArea" class="print-only"></div>
+
+  <!-- Footer legale -->
+  <footer class="legal-footer">
+    <p>Le storie sono generate da un modello di intelligenza artificiale e potrebbero contenere imprecisioni o contenuti non adatti. <strong>Il genitore è l'unico responsabile della revisione dei contenuti prima della condivisione con i minori.</strong> ninnAInanna non si assume alcuna responsabilità per i contenuti generati.</p>
+    <p>Nessun dato personale del bambino viene conservato sui nostri server. Il nome e gli interessi inseriti sono usati esclusivamente per la generazione della storia e non vengono memorizzati.</p>
+    <p class="legal-links">
+      <a href="/termini">Termini di servizio</a> ·
+      <a href="/privacy">Privacy Policy</a> ·
+      <a href="mailto:supporto@ninnainanna.it">Supporto</a>
+    </p>
+  </footer>
+
+  <!-- Banner consenso (primo accesso) -->
+  <div id="consentBanner" class="consent-banner hidden">
+    <div class="consent-content">
+      <p>
+        <strong>🌙 Benvenuto su ninnAInanna</strong><br>
+        Le storie sono generate da intelligenza artificiale. Prima di usare il servizio, conferma di aver letto e accettato le seguenti condizioni:
+      </p>
+      <ul>
+        <li>Leggerai ogni storia <strong>prima</strong> di condividerla con tuo figlio.</li>
+        <li>Sei consapevole che il contenuto è generato da AI e potrebbe contenere imprecisioni.</li>
+        <li>Il nome del bambino viene usato solo per personalizzare la storia e <strong>non viene salvato</strong>.</li>
+        <li>Hai almeno 18 anni.</li>
+      </ul>
+      <div class="consent-actions">
+        <button id="consentAccept" class="btn-consent-accept">✅ Accetto e continuo</button>
+        <button id="consentDecline" class="btn-consent-decline">Non accetto</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Modal pubblicazione -->
   <div id="publishModal" class="modal hidden" role="dialog" aria-modal="true">
@@ -527,6 +562,21 @@
     stopBtn.addEventListener('click', stopSpeech);
     function stopSpeech() { if (synth) synth.cancel(); setAudioBtns('idle'); }
     window.addEventListener('beforeunload', stopSpeech);
+
+    /* ── Consent banner ── */
+    (function() {
+      if (!localStorage.getItem('ninna_consent')) {
+        const banner = document.getElementById('consentBanner');
+        banner.classList.remove('hidden');
+        document.getElementById('consentAccept').addEventListener('click', () => {
+          localStorage.setItem('ninna_consent', '1');
+          banner.classList.add('hidden');
+        });
+        document.getElementById('consentDecline').addEventListener('click', () => {
+          window.location.href = 'https://www.google.com';
+        });
+      }
+    })();
   </script>
 </body>
 </html>

@@ -4,7 +4,16 @@ version = "0.1.0"
 description = "Storie per bambini personalizzate — autonomous story engineering"
 requires-python = ">=3.12"
 dependencies = [
-    "claude-agent-sdk",
+    "anthropic",
+    "fastapi",
+    "uvicorn[standard]",
+    "jinja2",
     "python-dotenv",
+    "python-multipart",
+    # AutoAgent optimization loop (opzionale)
+    "claude-agent-sdk",
     "harbor",
 ]
+
+[project.scripts]
+ninnainanna = "app:app"

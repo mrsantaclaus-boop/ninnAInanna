@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ninnAInanna — Storie della buonanotte</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🌙 ninnAInanna</h1>
+      <p class="subtitle">Crea una storia della buonanotte personalizzata per il tuo bambino</p>
+    </header>
+
+    <main>
+      <form id="storyForm">
+        <div class="form-grid">
+
+          <div class="field">
+            <label for="nome">Nome del bambino <span class="req">*</span></label>
+            <input type="text" id="nome" name="nome" placeholder="es. Sofia" required />
+          </div>
+
+          <div class="field">
+            <label for="eta">Età <span class="req">*</span></label>
+            <input type="number" id="eta" name="eta" min="2" max="12" placeholder="es. 5" required />
+          </div>
+
+          <div class="field full">
+            <label for="interessi">Interessi e passioni <span class="req">*</span></label>
+            <input type="text" id="interessi" name="interessi"
+              placeholder="es. unicorni, disegnare, il mare, i dinosauri…" required />
+            <span class="hint">Separali con una virgola</span>
+          </div>
+
+          <div class="field">
+            <label for="lingua">Lingua della storia</label>
+            <select id="lingua" name="lingua">
+              <option value="Italiano" selected>🇮🇹 Italiano</option>
+              <option value="Inglese">🇬🇧 English</option>
+              <option value="Francese">🇫🇷 Français</option>
+              <option value="Spagnolo">🇪🇸 Español</option>
+            </select>
+          </div>
+
+          <div class="field full">
+            <label for="richiesta_speciale">Vuoi aggiungere qualcosa di speciale?</label>
+            <textarea id="richiesta_speciale" name="richiesta_speciale" rows="2"
+              placeholder="es. il protagonista deve avere un cane di nome Biscotto, oppure la storia si svolge al mare…"></textarea>
+          </div>
+
+        </div>
+
+        <button type="submit" id="submitBtn">
+          <span id="btnText">✨ Genera la storia</span>
+          <span id="btnLoader" class="hidden">Sto scrivendo…</span>
+        </button>
+      </form>
+
+      <section id="storySection" class="hidden">
+        <div class="story-header">
+          <h2>La tua storia</h2>
+          <button id="copyBtn" title="Copia storia">📋 Copia</button>
+          <button id="newBtn">🔄 Nuova storia</button>
+        </div>
+        <div id="storyOutput" class="story-output"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script>
+    const form = document.getElementById('storyForm');
+    const storySection = document.getElementById('storySection');
+    const storyOutput = document.getElementById('storyOutput');
+    const submitBtn = document.getElementById('submitBtn');
+    const btnText = document.getElementById('btnText');
+    const btnLoader = document.getElementById('btnLoader');
+    const copyBtn = document.getElementById('copyBtn');
+    const newBtn = document.getElementById('newBtn');
+
+    let fullText = '';
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const payload = {
+        nome: document.getElementById('nome').value.trim(),
+        eta: parseInt(document.getElementById('eta').value),
+        interessi: document.getElementById('interessi').value.trim(),
+        lingua: document.getElementById('lingua').value,
+        richiesta_speciale: document.getElementById('richiesta_speciale').value.trim(),
+      };
+
+      // Reset UI
+      fullText = '';
+      storyOutput.innerHTML = '';
+      storySection.classList.remove('hidden');
+      storySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      submitBtn.disabled = true;
+      btnText.classList.add('hidden');
+      btnLoader.classList.remove('hidden');
+
+      try {
+        const res = await fetch('/genera', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) throw new Error('Errore nella risposta del server');
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          const chunk = decoder.decode(value);
+          const lines = chunk.split('\n');
+
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const data = line.slice(6);
+            if (data === '[DONE]') break;
+            try {
+              const { text } = JSON.parse(data);
+              fullText += text;
+              storyOutput.innerHTML = marked.parse(fullText);
+            } catch (_) {}
+          }
+        }
+      } catch (err) {
+        storyOutput.innerHTML = `<p class="error">Si è verificato un errore. Riprova.</p>`;
+      } finally {
+        submitBtn.disabled = false;
+        btnText.classList.remove('hidden');
+        btnLoader.classList.add('hidden');
+      }
+    });
+
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(fullText).then(() => {
+        copyBtn.textContent = '✅ Copiata!';
+        setTimeout(() => copyBtn.textContent = '📋 Copia', 2000);
+      });
+    });
+
+    newBtn.addEventListener('click', () => {
+      storySection.classList.add('hidden');
+      storyOutput.innerHTML = '';
+      fullText = '';
+      form.scrollIntoView({ behavior: 'smooth' });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ninnAInanna — Il mio profilo</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/libreria.css" />
+  <link rel="stylesheet" href="/static/profilo.css" />
+</head>
+<body>
+  <div class="container lib-container">
+
+    <header>
+      <a href="/" class="back-link">← Crea una storia</a>
+      <h1>🌙 ninnAInanna</h1>
+      <nav id="authNav" class="auth-nav"></nav>
+    </header>
+
+    <!-- Stato non loggato -->
+    <div id="guestState" class="guest-state hidden">
+      <p>Per accedere al tuo profilo devi prima <button id="guestLoginBtn" class="link-btn">accedere o registrarti</button>.</p>
+    </div>
+
+    <!-- Profilo utente -->
+    <div id="profileState" class="hidden">
+
+      <!-- Stats bar -->
+      <div class="profile-stats" id="profileStats"></div>
+
+      <!-- Banner Premium / Upgrade -->
+      <div id="premiumBanner"></div>
+
+      <!-- Griglia storie -->
+      <div class="lib-toolbar">
+        <h2 class="section-title">Le mie storie</h2>
+        <a href="/" class="btn-icon">✨ Nuova storia</a>
+      </div>
+
+      <div id="myStoriesGrid" class="stories-grid">
+        <div class="loading-spinner">Caricamento…</div>
+      </div>
+
+      <div id="emptyStories" class="empty-state hidden">
+        <p>Nessuna storia salvata ancora.<br>
+          <a href="/">Genera la tua prima storia →</a>
+        </p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Modal lettura storia -->
+  <div id="storyModal" class="modal hidden">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-box">
+      <button class="modal-close" id="modalClose">✕</button>
+      <div id="modalStory" class="story-output"></div>
+      <div class="modal-actions">
+        <span id="modalVisTag" class="vis-tag"></span>
+        <button class="btn-action btn-vis" id="modalToggleVis"></button>
+        <button class="btn-action btn-danger" id="modalDelete">🗑 Elimina</button>
+        <div class="merch-group">
+          <button class="btn-action btn-merch btn-pdf" id="modalPdfBtn">📄 PDF</button>
+          <button class="btn-action btn-merch btn-book" id="modalBookBtn">📖 Libro fisico</button>
+          <button class="btn-action btn-merch btn-plush" id="modalPlushBtn">🧸 Peluche</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal interesse merchandising -->
+  <div id="merchModal" class="modal hidden">
+    <div class="modal-backdrop" id="merchBackdrop"></div>
+    <div class="modal-box modal-box--sm">
+      <button class="modal-close" id="merchClose">✕</button>
+      <div id="merchHero" class="plush-hero"></div>
+      <h2 id="merchTitle"></h2>
+      <p id="merchDesc" class="modal-desc"></p>
+      <p class="plush-soon">In arrivo — lascia la tua email per essere tra i primi:</p>
+      <form id="merchForm" class="plush-form">
+        <input type="email" id="merchEmail" placeholder="tua@email.it" required />
+        <button type="submit">Avvisami 🎉</button>
+      </form>
+      <p id="merchThanks" class="plush-thanks hidden">✅ Registrato!</p>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="/static/auth.js"></script>
+  <script>
+    Auth.init();
+
+    let myStories = [];
+    let currentStory = null;
+    let currentMerchTipo = null;
+
+    // ── Check login state ──
+    window.addEventListener('authchange', ({ detail }) => {
+      if (detail.user) showProfile();
+      else showGuest();
+    });
+
+    if (Auth.user) showProfile(); else showGuest();
+
+    // Handle ?premium=1 redirect from Stripe
+    if (new URLSearchParams(location.search).get('premium') === '1') {
+      // Re-fetch user to get updated is_premium
+      Auth.authFetch('/auth/me').then(r => r.json()).then(u => {
+        localStorage.setItem('ninna_user', JSON.stringify(u));
+        location.search = '';
+      });
+    }
+
+    function showGuest() {
+      document.getElementById('guestState').classList.remove('hidden');
+      document.getElementById('profileState').classList.add('hidden');
+      document.getElementById('guestLoginBtn').addEventListener('click', Auth.openModal);
+    }
+
+    async function showProfile() {
+      document.getElementById('guestState').classList.add('hidden');
+      document.getElementById('profileState').classList.remove('hidden');
+      renderStats();
+      renderPremiumBanner();
+      await loadStories();
+    }
+
+    // ── Stats ──
+    function renderStats() {
+      const u = Auth.user;
+      document.getElementById('profileStats').innerHTML = `
+        <span>👤 <strong>${u.display_name}</strong></span>
+        <span>${u.email}</span>`;
+    }
+
+    // ── Premium banner ──
+    function renderPremiumBanner() {
+      const u = Auth.user;
+      const el = document.getElementById('premiumBanner');
+      if (u.is_premium) {
+        el.innerHTML = `<div class="banner premium-ok">✨ Account Premium attivo — le tue storie sono al sicuro!</div>`;
+      } else {
+        el.innerHTML = `
+          <div class="banner upgrade-cta">
+            <div>
+              <strong>🔒 Salva le tue storie nel profilo</strong>
+              <p>Con il piano Premium puoi conservare tutte le storie generate, tenerle private o pubblicarle quando vuoi.</p>
+            </div>
+            <button id="upgradeBtn" class="btn-upgrade">Diventa Premium →</button>
+          </div>`;
+        document.getElementById('upgradeBtn').addEventListener('click', startCheckout);
+      }
+    }
+
+    async function startCheckout() {
+      const res = await Auth.authFetch('/pagamento/checkout', { method: 'POST' });
+      if (!res.ok) { alert('Errore nel pagamento. Riprova.'); return; }
+      const { checkout_url } = await res.json();
+      window.location.href = checkout_url;
+    }
+
+    // ── Load stories ──
+    async function loadStories() {
+      const grid = document.getElementById('myStoriesGrid');
+      const empty = document.getElementById('emptyStories');
+      grid.innerHTML = '<div class="loading-spinner">Caricamento…</div>';
+
+      const res = await Auth.authFetch('/profilo/storie');
+      if (!res.ok) { grid.innerHTML = ''; return; }
+      myStories = await res.json();
+
+      if (!myStories.length) { grid.innerHTML = ''; empty.classList.remove('hidden'); return; }
+      empty.classList.add('hidden');
+      grid.innerHTML = myStories.map(profileCardHTML).join('');
+      grid.querySelectorAll('.story-card').forEach(card => {
+        card.addEventListener('click', () => openStory(myStories.find(s => s.id === parseInt(card.dataset.id))));
+      });
+    }
+
+    function profileCardHTML(s) {
+      const tags = s.tags.slice(0, 3).map(t => `<span class="tag">${t}</span>`).join('');
+      const visLabel = s.is_public
+        ? '<span class="vis-badge public">🌍 Pubblica</span>'
+        : '<span class="vis-badge private">🔒 Privata</span>';
+      return `
+        <div class="story-card" data-id="${s.id}">
+          <div class="card-top">
+            <span class="card-char">🌟 ${s.character}</span>
+            ${visLabel}
+          </div>
+          <h3 class="card-title">${s.title}</h3>
+          <div class="card-footer">
+            <span class="card-age">${s.age_group}</span>
+            <div class="card-tags">${tags}</div>
+            <span class="card-likes">❤️ ${s.likes}</span>
+          </div>
+        </div>`;
+    }
+
+    // ── Story modal ──
+    function openStory(story) {
+      currentStory = story;
+      document.getElementById('modalStory').innerHTML = marked.parse(story.content_md);
+      updateVisButtons();
+      document.getElementById('storyModal').classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeStory() {
+      document.getElementById('storyModal').classList.add('hidden');
+      document.body.style.overflow = '';
+      currentStory = null;
+    }
+
+    function updateVisButtons() {
+      if (!currentStory) return;
+      const isPublic = currentStory.is_public;
+      document.getElementById('modalVisTag').innerHTML = isPublic
+        ? '<span class="vis-badge public">🌍 Pubblica</span>'
+        : '<span class="vis-badge private">🔒 Privata</span>';
+      document.getElementById('modalToggleVis').textContent = isPublic
+        ? '🔒 Rendi privata' : '🌍 Pubblica in libreria';
+    }
+
+    document.getElementById('modalClose').addEventListener('click', closeStory);
+    document.getElementById('modalBackdrop').addEventListener('click', closeStory);
+
+    document.getElementById('modalToggleVis').addEventListener('click', async () => {
+      if (!currentStory) return;
+      const newVal = !currentStory.is_public;
+      const res = await Auth.authFetch(`/profilo/storie/${currentStory.id}/visibilita`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_public: newVal }),
+      });
+      if (res.ok) {
+        currentStory.is_public = newVal;
+        const s = myStories.find(x => x.id === currentStory.id);
+        if (s) s.is_public = newVal;
+        updateVisButtons();
+        loadStories();
+      }
+    });
+
+    document.getElementById('modalDelete').addEventListener('click', async () => {
+      if (!currentStory || !confirm('Eliminare definitivamente questa storia?')) return;
+      await Auth.authFetch(`/profilo/storie/${currentStory.id}`, { method: 'DELETE' });
+      closeStory();
+      loadStories();
+    });
+
+    document.getElementById('modalPdfBtn').addEventListener('click', () => {
+      if (currentStory) window.location.href = `/libreria/${currentStory.id}/libro.pdf`;
+    });
+
+    // Merch
+    const MERCH_CONFIG = {
+      libro:   { hero: '📖', title: c => `Crea il libro di ${c}`, desc: 'Un libro stampato e rilegato spedito a casa tua.', tipo: 'libro' },
+      peluche: { hero: '🧸', title: c => `Crea il peluche di ${c}`, desc: 'Il personaggio della storia diventa un peluche unico.', tipo: 'peluche' },
+    };
+
+    function openMerchModal(tipo) {
+      if (!currentStory) return;
+      const cfg = MERCH_CONFIG[tipo];
+      currentMerchTipo = tipo;
+      document.getElementById('merchHero').textContent = cfg.hero;
+      document.getElementById('merchTitle').textContent = cfg.title(currentStory.character);
+      document.getElementById('merchDesc').textContent = cfg.desc;
+      document.getElementById('merchForm').classList.remove('hidden');
+      document.getElementById('merchThanks').classList.add('hidden');
+      document.getElementById('merchEmail').value = Auth.user?.email || '';
+      document.getElementById('merchModal').classList.remove('hidden');
+    }
+
+    document.getElementById('modalBookBtn').addEventListener('click',  () => openMerchModal('libro'));
+    document.getElementById('modalPlushBtn').addEventListener('click', () => openMerchModal('peluche'));
+    document.getElementById('merchClose').addEventListener('click',    () => document.getElementById('merchModal').classList.add('hidden'));
+    document.getElementById('merchBackdrop').addEventListener('click', () => document.getElementById('merchModal').classList.add('hidden'));
+
+    document.getElementById('merchForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = document.getElementById('merchEmail').value.trim();
+      await fetch('/interesse', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, tipo: currentMerchTipo, character: currentStory?.character, story_id: currentStory?.id }),
+      });
+      document.getElementById('merchForm').classList.add('hidden');
+      document.getElementById('merchThanks').classList.remove('hidden');
+    });
+  </script>
+</body>
+</html>

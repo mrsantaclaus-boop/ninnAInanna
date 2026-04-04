@@ -321,6 +321,16 @@ button[type="submit"]:disabled { opacity: 0.55; cursor: not-allowed; transform: 
 .pub-success a { color: #4ade80; }
 .pub-error   { color: #f87171; font-size: 0.9rem; }
 
+/* Visibility toggle in publish modal */
+.vis-toggle { display: flex; flex-direction: column; gap: 0.5rem; }
+.vis-opt    { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem;
+              color: var(--text-muted); cursor: pointer; }
+.vis-opt input { accent-color: var(--accent); }
+
+/* Save button */
+.btn-save { border-color: #fbbf2455; color: var(--gold); font-weight: 600; }
+.btn-save:hover { background: #2a1f0a; }
+
 /* Responsive */
 @media (max-width: 520px) {
   .form-grid { grid-template-columns: 1fr; }

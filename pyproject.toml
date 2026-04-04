@@ -12,6 +12,9 @@ dependencies = [
     "python-multipart",
     "sqlalchemy",
     "reportlab",
+    "python-jose[cryptography]",
+    "passlib[bcrypt]",
+    "stripe",
     # AutoAgent optimization loop (opzionale)
     "claude-agent-sdk",
     "harbor",

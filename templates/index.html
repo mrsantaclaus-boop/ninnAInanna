@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ninnAInanna — Storie della buonanotte</title>
   <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/profilo.css" />
 </head>
 <body>
   <div class="container">
     <header>
       <h1>🌙 ninnAInanna</h1>
       <p class="subtitle">Crea una storia della buonanotte personalizzata per il tuo bambino</p>
+      <nav id="authNav" class="auth-nav"></nav>
       <a href="/libreria" class="lib-link">📚 Libreria storie →</a>
     </header>
 
@@ -75,7 +77,8 @@
           </div>
           <!-- Azioni -->
           <div class="toolbar-group">
-            <button id="publishBtn" class="btn-icon btn-publish">🌍 Pubblica</button>
+            <button id="saveBtn" class="btn-icon btn-save hidden" title="Salva nel profilo (Premium)">💎 Salva</button>
+          <button id="publishBtn" class="btn-icon btn-publish">🌍 Pubblica</button>
             <button id="downloadBtn" class="btn-icon" title="Scarica .md">💾 Salva</button>
             <button id="printBtn" class="btn-icon" title="Stampa / Salva PDF">🖨 Stampa</button>
             <button id="copyBtn" class="btn-icon" title="Copia testo">📋 Copia</button>
@@ -101,29 +104,56 @@
     <div class="modal-box modal-box--sm">
       <button class="modal-close" id="pubClose">✕</button>
       <h2>Pubblica nella libreria</h2>
-      <p class="modal-desc">La storia sarà pubblica <strong>senza il nome reale del bambino</strong>. Scegli un nome per il personaggio.</p>
+      <p id="pubDesc" class="modal-desc">La storia sarà pubblica <strong>senza il nome reale del bambino</strong>. Scegli un nome per il personaggio.</p>
 
       <div class="pub-form">
         <div class="field">
-          <label for="pubCharacter">Nome del personaggio pubblico</label>
+          <label for="pubCharacter">Nome del personaggio</label>
           <input type="text" id="pubCharacter" placeholder="es. Luna, Stellino, Marco il Coraggioso…" />
         </div>
         <div class="field">
           <label for="pubTags">Tag tematici</label>
           <input type="text" id="pubTags" placeholder="es. unicorni, magia, avventura" />
-          <span class="hint">Separati da virgola — aiutano altri genitori a trovare la storia</span>
+          <span class="hint">Separati da virgola</span>
+        </div>
+        <!-- Solo per Premium: scelta visibilità -->
+        <div id="visibilityField" class="field hidden">
+          <label>Visibilità</label>
+          <div class="vis-toggle">
+            <label class="vis-opt">
+              <input type="radio" name="vis" value="private" checked />
+              🔒 Solo nel mio profilo
+            </label>
+            <label class="vis-opt">
+              <input type="radio" name="vis" value="public" />
+              🌍 Pubblica in libreria
+            </label>
+          </div>
         </div>
       </div>
 
-      <button id="pubConfirm" class="btn-publish-confirm">🌍 Pubblica ora</button>
-      <p id="pubSuccess" class="pub-success hidden">✅ Storia pubblicata! <a href="/libreria">Vedi in libreria →</a></p>
+      <button id="pubConfirm" class="btn-publish-confirm">Salva storia</button>
+      <p id="pubSuccess" class="pub-success hidden"></p>
       <p id="pubError" class="pub-error hidden">Si è verificato un errore. Riprova.</p>
     </div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="/static/auth.js"></script>
   <script>
     /* ── Refs ── */
+    Auth.init();
+
+    // Show/hide save button based on premium status
+    window.addEventListener('authchange', updateSaveBtn);
+    updateSaveBtn();
+
+    function updateSaveBtn() {
+      const saveBtn = document.getElementById('saveBtn');
+      if (Auth.user?.is_premium) saveBtn.classList.remove('hidden');
+      else saveBtn.classList.add('hidden');
+    }
+
     const form          = document.getElementById('storyForm');
     const storySection  = document.getElementById('storySection');
     const storyOutput   = document.getElementById('storyOutput');
@@ -242,17 +272,42 @@
       form.scrollIntoView({ behavior: 'smooth' });
     });
 
+    /* ── Save (premium) button ── */
+    const saveBtn = document.getElementById('saveBtn');
+    saveBtn.addEventListener('click', () => openPubModal('save'));
+
     /* ── Publish modal ── */
-    publishBtn.addEventListener('click', () => {
+    publishBtn.addEventListener('click', () => openPubModal('publish'));
+
+    function openPubModal(mode) {
       if (!fullText) return;
-      // Suggerisci il nome del bambino come nome personaggio (modificabile)
+      const isPremium = Auth.user?.is_premium;
+      const visField = document.getElementById('visibilityField');
+      const pubDesc  = document.getElementById('pubDesc');
+
       document.getElementById('pubCharacter').value = childName;
       document.getElementById('pubTags').value = childInteressi;
       document.getElementById('pubSuccess').classList.add('hidden');
       document.getElementById('pubError').classList.add('hidden');
+      document.getElementById('pubConfirm').classList.remove('hidden');
+
+      if (isPremium) {
+        // Premium: mostra scelta visibilità
+        visField.classList.remove('hidden');
+        const defaultVis = mode === 'publish' ? 'public' : 'private';
+        document.querySelector(`input[name="vis"][value="${defaultVis}"]`).checked = true;
+        pubDesc.textContent = 'Scegli se tenerla privata o pubblicarla in libreria.';
+        document.getElementById('pubConfirm').textContent = '💎 Salva storia';
+      } else {
+        // Free: solo pubblicazione anonima
+        visField.classList.add('hidden');
+        pubDesc.innerHTML = 'La storia sarà pubblica <strong>senza il nome reale del bambino</strong>. Scegli un nome per il personaggio.';
+        document.getElementById('pubConfirm').textContent = '🌍 Pubblica ora';
+      }
+
       document.getElementById('publishModal').classList.remove('hidden');
       document.body.style.overflow = 'hidden';
-    });
+    }
 
     function closePubModal() {
       document.getElementById('publishModal').classList.add('hidden');
@@ -266,17 +321,31 @@
       const tags      = document.getElementById('pubTags').value.trim();
       if (!character) { document.getElementById('pubCharacter').focus(); return; }
 
-      const ageGroup = childEta <= 5 ? '2-5 anni' : '6-10 anni';
+      const ageGroup   = childEta <= 5 ? '2-5 anni' : '6-10 anni';
+      const isPremium  = Auth.user?.is_premium;
+      const visChecked = document.querySelector('input[name="vis"]:checked')?.value;
+      const isPublic   = isPremium ? visChecked === 'public' : true;
+      const endpoint   = isPremium ? '/salva' : '/pubblica';
+      const payload    = { content_md: fullText, character, tags, language: storyLang, age_group: ageGroup, is_public: isPublic };
 
       try {
-        const res = await fetch('/pubblica', {
+        const res = await Auth.authFetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content_md: fullText, character, tags, language: storyLang, age_group: ageGroup }),
+          body: JSON.stringify(payload),
         });
-        if (!res.ok) throw new Error();
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          if (res.status === 401) { closePubModal(); Auth.openModal(); return; }
+          if (res.status === 403) { closePubModal(); window.location.href = '/profilo'; return; }
+          throw new Error(err.detail || 'Errore');
+        }
         document.getElementById('pubConfirm').classList.add('hidden');
-        document.getElementById('pubSuccess').classList.remove('hidden');
+        const msg = isPublic
+          ? '✅ Storia pubblicata! <a href="/libreria">Vedi in libreria →</a>'
+          : '✅ Storia salvata nel tuo profilo! <a href="/profilo">Vai al profilo →</a>';
+        const s = document.getElementById('pubSuccess');
+        s.innerHTML = msg; s.classList.remove('hidden');
       } catch {
         document.getElementById('pubError').classList.remove('hidden');
       }

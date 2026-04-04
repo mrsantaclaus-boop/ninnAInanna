@@ -1,0 +1,13 @@
+fastapi==0.115.12
+starlette==0.46.2
+uvicorn[standard]
+jinja2==3.1.4
+python-multipart
+sqlalchemy
+reportlab
+python-jose
+passlib[bcrypt]
+pydantic[email]
+anthropic
+python-dotenv
+stripe

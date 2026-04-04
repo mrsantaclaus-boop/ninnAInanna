@@ -23,7 +23,7 @@ ALGORITHM         = "HS256"
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 STRIPE_PRICE_ID         = os.environ.get("STRIPE_PRICE_ID", "")   # ID abbonamento Premium
-CONTINUATION_PRICE_EUR  = int(os.environ.get("CONTINUATION_PRICE_CENTS", "99"))  # €0.99 default
+CONTINUATION_PRICE_EUR  = int(os.environ.get("CONTINUATION_PRICE_CENTS", "200"))  # €2.00 default
 APP_URL                 = os.environ.get("APP_URL", "http://localhost:8000")
 
 stripe.api_key = STRIPE_SECRET_KEY

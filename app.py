@@ -367,13 +367,16 @@ async def profilo_page(request: Request):
 @app.post("/genera")
 async def genera(req: StoryRequest):
     def stream():
-        with client.messages.stream(
-            model="claude-sonnet-4-6", max_tokens=1024, system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": _build_prompt(req)}],
-        ) as s:
-            for text in s.text_stream:
-                yield f"data: {json.dumps({'text': text})}\n\n"
-        yield "data: [DONE]\n\n"
+        try:
+            with client.messages.stream(
+                model="claude-sonnet-4-6", max_tokens=1024, system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": _build_prompt(req)}],
+            ) as s:
+                for text in s.text_stream:
+                    yield f"data: {json.dumps({'text': text})}\n\n"
+            yield "data: [DONE]\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'error': str(e)})}\n\n"
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 

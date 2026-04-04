@@ -37,10 +37,10 @@
           <div class="field">
             <label for="lingua">Lingua della storia</label>
             <select id="lingua" name="lingua">
-              <option value="Italiano" selected>🇮🇹 Italiano</option>
-              <option value="Inglese">🇬🇧 English</option>
-              <option value="Francese">🇫🇷 Français</option>
-              <option value="Spagnolo">🇪🇸 Español</option>
+              <option value="Italiano" data-lang="it" selected>🇮🇹 Italiano</option>
+              <option value="Inglese" data-lang="en">🇬🇧 English</option>
+              <option value="Francese" data-lang="fr">🇫🇷 Français</option>
+              <option value="Spagnolo" data-lang="es">🇪🇸 Español</option>
             </select>
           </div>
 
@@ -59,31 +59,70 @@
       </form>
 
       <section id="storySection" class="hidden">
-        <div class="story-header">
-          <h2>La tua storia</h2>
-          <button id="copyBtn" title="Copia storia">📋 Copia</button>
-          <button id="newBtn">🔄 Nuova storia</button>
+        <!-- Toolbar azioni -->
+        <div class="story-toolbar">
+          <!-- Audio -->
+          <div class="toolbar-group audio-group">
+            <button id="playBtn" class="btn-icon" title="Ascolta la storia">▶ Ascolta</button>
+            <button id="pauseBtn" class="btn-icon hidden" title="Pausa">⏸ Pausa</button>
+            <button id="stopBtn" class="btn-icon hidden" title="Ferma">⏹ Ferma</button>
+            <div class="speed-control" title="Velocità lettura">
+              <label for="speedRange">🐢</label>
+              <input type="range" id="speedRange" min="0.6" max="1.2" step="0.1" value="0.85" />
+              <label>🐇</label>
+            </div>
+          </div>
+
+          <!-- Salva / Stampa -->
+          <div class="toolbar-group">
+            <button id="downloadBtn" class="btn-icon" title="Scarica la storia">💾 Salva</button>
+            <button id="printBtn" class="btn-icon" title="Stampa / Salva PDF">🖨 Stampa</button>
+            <button id="copyBtn" class="btn-icon" title="Copia testo">📋 Copia</button>
+            <button id="newBtn" class="btn-icon btn-new">🔄 Nuova</button>
+          </div>
         </div>
+
+        <div id="ttsWarning" class="tts-warning hidden">
+          ⚠️ Il tuo browser non supporta la sintesi vocale. Prova Chrome o Safari.
+        </div>
+
+        <!-- Storia -->
         <div id="storyOutput" class="story-output"></div>
       </section>
     </main>
   </div>
 
+  <!-- Contenuto solo per la stampa -->
+  <div id="printArea" class="print-only"></div>
+
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script>
-    const form = document.getElementById('storyForm');
+    /* ── Refs ── */
+    const form         = document.getElementById('storyForm');
     const storySection = document.getElementById('storySection');
-    const storyOutput = document.getElementById('storyOutput');
-    const submitBtn = document.getElementById('submitBtn');
-    const btnText = document.getElementById('btnText');
-    const btnLoader = document.getElementById('btnLoader');
-    const copyBtn = document.getElementById('copyBtn');
-    const newBtn = document.getElementById('newBtn');
+    const storyOutput  = document.getElementById('storyOutput');
+    const submitBtn    = document.getElementById('submitBtn');
+    const btnText      = document.getElementById('btnText');
+    const btnLoader    = document.getElementById('btnLoader');
+    const copyBtn      = document.getElementById('copyBtn');
+    const newBtn       = document.getElementById('newBtn');
+    const downloadBtn  = document.getElementById('downloadBtn');
+    const printBtn     = document.getElementById('printBtn');
+    const playBtn      = document.getElementById('playBtn');
+    const pauseBtn     = document.getElementById('pauseBtn');
+    const stopBtn      = document.getElementById('stopBtn');
+    const speedRange   = document.getElementById('speedRange');
+    const ttsWarning   = document.getElementById('ttsWarning');
+    const printArea    = document.getElementById('printArea');
 
     let fullText = '';
+    let childName = '';
+    let storyLangCode = 'it';
 
+    /* ── Story generation ── */
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      stopSpeech();
 
       const payload = {
         nome: document.getElementById('nome').value.trim(),
@@ -93,7 +132,10 @@
         richiesta_speciale: document.getElementById('richiesta_speciale').value.trim(),
       };
 
-      // Reset UI
+      childName = payload.nome;
+      const langSelect = document.getElementById('lingua');
+      storyLangCode = langSelect.options[langSelect.selectedIndex].dataset.lang || 'it';
+
       fullText = '';
       storyOutput.innerHTML = '';
       storySection.classList.remove('hidden');
@@ -101,6 +143,7 @@
       submitBtn.disabled = true;
       btnText.classList.add('hidden');
       btnLoader.classList.remove('hidden');
+      setAudioBtns('idle');
 
       try {
         const res = await fetch('/genera', {
@@ -108,8 +151,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-
-        if (!res.ok) throw new Error('Errore nella risposta del server');
+        if (!res.ok) throw new Error();
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -117,11 +159,8 @@
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-
           const chunk = decoder.decode(value);
-          const lines = chunk.split('\n');
-
-          for (const line of lines) {
+          for (const line of chunk.split('\n')) {
             if (!line.startsWith('data: ')) continue;
             const data = line.slice(6);
             if (data === '[DONE]') break;
@@ -132,7 +171,7 @@
             } catch (_) {}
           }
         }
-      } catch (err) {
+      } catch {
         storyOutput.innerHTML = `<p class="error">Si è verificato un errore. Riprova.</p>`;
       } finally {
         submitBtn.disabled = false;
@@ -141,6 +180,7 @@
       }
     });
 
+    /* ── Copy ── */
     copyBtn.addEventListener('click', () => {
       navigator.clipboard.writeText(fullText).then(() => {
         copyBtn.textContent = '✅ Copiata!';
@@ -148,12 +188,124 @@
       });
     });
 
+    /* ── Download .md ── */
+    downloadBtn.addEventListener('click', () => {
+      if (!fullText) return;
+      const blob = new Blob([fullText], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `storia-${childName.toLowerCase() || 'bambino'}.md`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    /* ── Print / Save PDF ── */
+    printBtn.addEventListener('click', () => {
+      if (!fullText) return;
+      // Popola l'area di stampa con HTML renderizzato
+      printArea.innerHTML = `
+        <div class="print-header">
+          <h1>🌙 ninnAInanna</h1>
+        </div>
+        ${marked.parse(fullText)}
+      `;
+      window.print();
+    });
+
+    /* ── New story ── */
     newBtn.addEventListener('click', () => {
+      stopSpeech();
       storySection.classList.add('hidden');
       storyOutput.innerHTML = '';
       fullText = '';
       form.scrollIntoView({ behavior: 'smooth' });
     });
+
+    /* ── Text-to-Speech ── */
+    const synth = window.speechSynthesis;
+
+    if (!synth) {
+      ttsWarning.classList.remove('hidden');
+      playBtn.disabled = true;
+    }
+
+    function getStoryText() {
+      // Rimuove simboli Markdown per una lettura più fluida
+      return fullText
+        .replace(/#{1,6}\s/g, '')
+        .replace(/\*\*/g, '')
+        .replace(/\*/g, '')
+        .replace(/---/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
+    function pickVoice(langCode) {
+      const voices = synth.getVoices();
+      // Prima scelta: voce locale nella lingua giusta
+      return (
+        voices.find(v => v.lang.startsWith(langCode) && v.localService) ||
+        voices.find(v => v.lang.startsWith(langCode)) ||
+        voices[0] ||
+        null
+      );
+    }
+
+    function setAudioBtns(state) {
+      // state: 'idle' | 'playing' | 'paused'
+      playBtn.classList.toggle('hidden',  state === 'playing');
+      pauseBtn.classList.toggle('hidden', state !== 'playing');
+      stopBtn.classList.toggle('hidden',  state === 'idle');
+    }
+
+    playBtn.addEventListener('click', () => {
+      if (!fullText || !synth) return;
+
+      if (synth.paused) {
+        synth.resume();
+        setAudioBtns('playing');
+        return;
+      }
+
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(getStoryText());
+      utter.rate  = parseFloat(speedRange.value);
+      utter.pitch = 1.05;
+      utter.lang  = storyLangCode;
+
+      // Le voci potrebbero non essere ancora caricate — riprova
+      const tryVoice = () => {
+        const v = pickVoice(storyLangCode);
+        if (v) utter.voice = v;
+      };
+      tryVoice();
+      if (synth.getVoices().length === 0) {
+        synth.addEventListener('voiceschanged', tryVoice, { once: true });
+      }
+
+      utter.onend   = () => setAudioBtns('idle');
+      utter.onerror = () => setAudioBtns('idle');
+
+      synth.speak(utter);
+      setAudioBtns('playing');
+    });
+
+    pauseBtn.addEventListener('click', () => {
+      if (synth.speaking && !synth.paused) {
+        synth.pause();
+        setAudioBtns('paused');
+      }
+    });
+
+    stopBtn.addEventListener('click', stopSpeech);
+
+    function stopSpeech() {
+      if (synth) synth.cancel();
+      setAudioBtns('idle');
+    }
+
+    // Ferma audio se l'utente cambia pagina
+    window.addEventListener('beforeunload', stopSpeech);
   </script>
 </body>
 </html>

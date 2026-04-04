@@ -139,33 +139,85 @@ button[type="submit"]:disabled { opacity: 0.55; cursor: not-allowed; transform: 
   padding: 2rem;
 }
 
-.story-header {
+/* Toolbar */
+.story-toolbar {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.6rem;
   margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   flex-wrap: wrap;
 }
 
-.story-header h2 {
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  flex: 1;
+.toolbar-group + .toolbar-group {
+  margin-left: auto;
 }
 
-.story-header button {
+.btn-icon {
   background: var(--surface2);
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: var(--radius-sm);
-  padding: 0.4rem 0.85rem;
+  padding: 0.4rem 0.75rem;
   font-size: 0.85rem;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background 0.15s, border-color 0.15s;
+  white-space: nowrap;
 }
 
-.story-header button:hover { background: var(--border); }
+.btn-icon:hover { background: var(--border); }
+.btn-icon:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn-new {
+  border-color: #4c3a80;
+  color: var(--accent);
+}
+.btn-new:hover { background: #2a1f50; }
+
+/* Audio play button — highlighted */
+#playBtn {
+  background: linear-gradient(135deg, #3b1f6a, #5b2d9e);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+#playBtn:hover { opacity: 0.85; }
+
+/* Speed slider */
+.speed-control {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.speed-control input[type="range"] {
+  width: 72px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* TTS warning */
+.tts-warning {
+  font-size: 0.85rem;
+  color: #fbbf24;
+  background: #2a200a;
+  border: 1px solid #6b4f0a;
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.85rem;
+  margin-bottom: 1rem;
+}
 
 /* Story output typography */
 .story-output {
@@ -198,4 +250,44 @@ button[type="submit"]:disabled { opacity: 0.55; cursor: not-allowed; transform: 
   header h1 { font-size: 1.9rem; }
   form { padding: 1.5rem 1.25rem; }
   #storySection { padding: 1.5rem 1.25rem; }
+  .toolbar-group + .toolbar-group { margin-left: 0; }
+}
+
+/* ── Print / PDF ── */
+.print-only { display: none; }
+
+@media print {
+  body > .container,
+  body > *:not(#printArea) { display: none !important; }
+
+  #printArea {
+    display: block !important;
+    font-family: Georgia, serif;
+    font-size: 13pt;
+    line-height: 1.9;
+    color: #111;
+    max-width: 600px;
+    margin: 0 auto;
+    padding: 1cm;
+  }
+
+  #printArea .print-header {
+    text-align: center;
+    margin-bottom: 1.5em;
+    font-size: 11pt;
+    color: #555;
+    border-bottom: 1px solid #ccc;
+    padding-bottom: 0.5em;
+  }
+
+  #printArea h1 {
+    font-size: 20pt;
+    font-weight: bold;
+    margin-bottom: 0.3em;
+    text-align: center;
+  }
+
+  #printArea p  { margin-bottom: 0.8em; }
+  #printArea em { font-style: italic; color: #444; }
+  #printArea hr { border: none; border-top: 1px solid #ccc; margin: 1em 0; }
 }

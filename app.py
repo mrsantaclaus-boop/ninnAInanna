@@ -517,6 +517,7 @@ async def genera_seguito(preview_id: int, session_id: str):
 
 
 @app.post("/salva")
+async def salva(req: SaveRequest, user: Annotated[User, Depends(require_premium)]):
     """Salva una storia nel profilo (solo utenti Premium)."""
     with Session(engine) as db:
         story = Story(

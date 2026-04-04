@@ -1,0 +1,10 @@
+[project]
+name = "ninnainanna"
+version = "0.1.0"
+description = "Storie per bambini personalizzate — autonomous story engineering"
+requires-python = ">=3.12"
+dependencies = [
+    "claude-agent-sdk",
+    "python-dotenv",
+    "harbor",
+]

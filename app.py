@@ -22,8 +22,9 @@ SECRET_KEY        = os.environ.get("SECRET_KEY", "dev-secret-change-in-productio
 ALGORITHM         = "HS256"
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
-STRIPE_PRICE_ID   = os.environ.get("STRIPE_PRICE_ID", "")   # ID del prodotto premium su Stripe
-APP_URL           = os.environ.get("APP_URL", "http://localhost:8000")
+STRIPE_PRICE_ID         = os.environ.get("STRIPE_PRICE_ID", "")   # ID abbonamento Premium
+CONTINUATION_PRICE_EUR  = int(os.environ.get("CONTINUATION_PRICE_CENTS", "99"))  # €0.99 default
+APP_URL                 = os.environ.get("APP_URL", "http://localhost:8000")
 
 stripe.api_key = STRIPE_SECRET_KEY
 
@@ -60,6 +61,19 @@ class Story(Base):
     is_public   = Column(Boolean,  default=False)
     user_id     = Column(Integer,  ForeignKey("users.id"), nullable=True)
     created_at  = Column(DateTime, default=datetime.utcnow)
+
+
+class StoryPreview(Base):
+    """Prima puntata gratuita — sblocco a pagamento one-shot."""
+    __tablename__ = "story_previews"
+    id                = Column(Integer,  primary_key=True, index=True)
+    prompt_json       = Column(Text,     nullable=False)   # StoryRequest serializzata
+    preview_md        = Column(Text,     nullable=False)   # ~200 parole, cliffhanger
+    continuation_md   = Column(Text,     nullable=True)    # seguito (generato dopo pagamento)
+    is_paid           = Column(Boolean,  default=False)
+    stripe_session_id = Column(String,   nullable=True)
+    user_id           = Column(Integer,  ForeignKey("users.id"), nullable=True)
+    created_at        = Column(DateTime, default=datetime.utcnow)
 
 
 class MerchInterest(Base):
@@ -156,6 +170,28 @@ Regole fondamentali:
 - Scrivi nella lingua richiesta dal genitore.
 - NON includere contenuti spaventosi, violenti o inappropriati.
 - Inizia direttamente con il titolo della storia (formato Markdown: # Titolo), senza preamboli."""
+
+PREVIEW_SYSTEM_PROMPT = """Sei un narratore esperto specializzato in storie della buonanotte per bambini.
+Scrivi SOLO il primo atto della storia (150-200 parole) — l'inizio coinvolgente.
+
+Regole:
+- Protagonista col nome del bambino, integra i suoi interessi, livello linguistico adeguato all'età.
+- Termina BRUSCAMENTE al momento più emozionante, con "..." — lasciando tutto in sospeso.
+- NON risolvere nulla. NON scrivere il finale. Chi legge deve voler sapere assolutamente cosa succede dopo.
+- Inizia con # Titolo.
+
+STOP entro 200 parole."""
+
+CONTINUATION_SYSTEM_PROMPT = """Sei un narratore esperto. Stai completando una storia della buonanotte per bambini.
+Riceverai l'inizio della storia — continua da dove si è interrotta e concludila.
+
+Regole:
+- Riprendi dal punto esatto di sospensione senza ripetere testo già scritto.
+- Scrivi 200-350 parole per completare la storia.
+- Risolvi l'avventura in modo caldo e soddisfacente.
+- Termina con un finale sereno che invita al sonno (stelle, luna, occhi pesanti, sogni d'oro).
+- Mantieni lo stesso stile, personaggi e tono dell'inizio.
+- NON includere un nuovo titolo — scrivi solo la continuazione."""
 
 # ── Pydantic models ───────────────────────────────────────────────────────────
 
@@ -349,8 +385,138 @@ def _build_prompt(req: StoryRequest) -> str:
     return "\n".join(lines + ["", "Scrivi la storia della buonanotte."])
 
 
+@app.post("/genera/anteprima")
+async def genera_anteprima(req: StoryRequest,
+                           user: Annotated[User | None, Depends(get_current_user)]):
+    """Genera la prima parte della storia (gratuita) e salva il preview nel DB."""
+    prompt = _build_prompt(req)
+    collected = []
+
+    def stream():
+        with client.messages.stream(
+            model="claude-sonnet-4-6", max_tokens=512,
+            system=PREVIEW_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": prompt}],
+        ) as s:
+            for text in s.text_stream:
+                collected.append(text)
+                yield f"data: {json.dumps({'text': text})}\n\n"
+
+        # Salva il preview nel DB e restituisce l'ID come evento finale
+        preview_md = "".join(collected)
+        with Session(engine) as db:
+            prev = StoryPreview(
+                prompt_json=req.model_dump_json(),
+                preview_md=preview_md,
+                user_id=user.id if user else None,
+            )
+            db.add(prev); db.commit(); db.refresh(prev)
+            preview_id = prev.id
+
+        yield f"data: {json.dumps({'preview_id': preview_id})}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+@app.post("/pagamento/sblocca/{preview_id}")
+async def sblocca_checkout(preview_id: int,
+                           user: Annotated[User | None, Depends(get_current_user)]):
+    """Crea una Stripe Checkout Session one-shot per sbloccare il seguito."""
+    if not STRIPE_SECRET_KEY:
+        raise HTTPException(503, "Pagamenti non configurati")
+
+    with Session(engine) as db:
+        prev = db.get(StoryPreview, preview_id)
+        if not prev:
+            raise HTTPException(404, "Anteprima non trovata")
+        if prev.is_paid:
+            raise HTTPException(400, "Già sbloccata")
+
+    req_data = json.loads(prev.prompt_json) if isinstance(prev.prompt_json, str) else prev.prompt_json
+    child_name = req_data.get("nome", "il tuo bambino")
+
+    session = stripe.checkout.Session.create(
+        payment_method_types=["card"],
+        line_items=[{
+            "price_data": {
+                "currency": "eur",
+                "product_data": {
+                    "name": f"🌙 Continua la storia di {child_name}",
+                    "description": "Sblocca il finale della storia personalizzata",
+                },
+                "unit_amount": CONTINUATION_PRICE_EUR,
+            },
+            "quantity": 1,
+        }],
+        mode="payment",
+        success_url=f"{APP_URL}/?seguito={preview_id}&session={{CHECKOUT_SESSION_ID}}",
+        cancel_url=f"{APP_URL}/",
+        metadata={"preview_id": str(preview_id)},
+    )
+    return {"checkout_url": session.url}
+
+
+@app.get("/genera/seguito/{preview_id}")
+async def genera_seguito(preview_id: int, session_id: str):
+    """Verifica il pagamento Stripe e genera + streamma il seguito della storia."""
+    with Session(engine) as db:
+        prev = db.get(StoryPreview, preview_id)
+        if not prev:
+            raise HTTPException(404, "Anteprima non trovata")
+
+        # Verifica pagamento (evita di richiamare Stripe se già marcato)
+        if not prev.is_paid:
+            if not session_id or not STRIPE_SECRET_KEY:
+                raise HTTPException(402, "Pagamento richiesto")
+            try:
+                stripe_session = stripe.checkout.Session.retrieve(session_id)
+                if stripe_session.payment_status != "paid":
+                    raise HTTPException(402, "Pagamento non completato")
+                prev.is_paid = True
+                prev.stripe_session_id = session_id
+                db.commit()
+            except stripe.StripeError:
+                raise HTTPException(402, "Errore nella verifica del pagamento")
+
+        # Se già generato in precedenza, restituisce il cached
+        if prev.continuation_md:
+            def stream_cached():
+                chunk_size = 50
+                text = prev.continuation_md
+                for i in range(0, len(text), chunk_size):
+                    yield f"data: {json.dumps({'text': text[i:i+chunk_size]})}\n\n"
+                yield "data: [DONE]\n\n"
+            return StreamingResponse(stream_cached(), media_type="text/event-stream")
+
+        # Genera il seguito
+        req_data = StoryRequest(**json.loads(prev.prompt_json))
+        context_msg = f"Ecco l'inizio della storia:\n\n{prev.preview_md}\n\nContinua e concludi la storia."
+        collected = []
+
+        def stream():
+            with client.messages.stream(
+                model="claude-sonnet-4-6", max_tokens=700,
+                system=CONTINUATION_SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": context_msg}],
+            ) as s:
+                for text in s.text_stream:
+                    collected.append(text)
+                    yield f"data: {json.dumps({'text': text})}\n\n"
+
+            continuation = "".join(collected)
+            with Session(engine) as db2:
+                p = db2.get(StoryPreview, preview_id)
+                if p:
+                    p.continuation_md = continuation
+                    db2.commit()
+
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+
 @app.post("/salva")
-async def salva(req: SaveRequest, user: Annotated[User, Depends(require_premium)]):
     """Salva una storia nel profilo (solo utenti Premium)."""
     with Session(engine) as db:
         story = Story(
@@ -497,12 +663,25 @@ async def stripe_webhook(request: Request):
 
     if event["type"] in ("checkout.session.completed", "invoice.paid"):
         session = event["data"]["object"]
-        user_id = int(session.get("metadata", {}).get("user_id", 0))
+        meta = session.get("metadata", {})
+
+        # Abbonamento Premium
+        user_id = int(meta.get("user_id", 0))
         if user_id:
             with Session(engine) as db:
                 user = db.get(User, user_id)
                 if user:
                     user.is_premium = True
+                    db.commit()
+
+        # One-shot sblocco seguito
+        preview_id = int(meta.get("preview_id", 0))
+        if preview_id:
+            with Session(engine) as db:
+                prev = db.get(StoryPreview, preview_id)
+                if prev:
+                    prev.is_paid = True
+                    prev.stripe_session_id = session.get("id")
                     db.commit()
 
     return {"ok": True}

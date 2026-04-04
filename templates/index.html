@@ -55,10 +55,16 @@
 
         </div>
 
-        <button type="submit" id="submitBtn">
-          <span id="btnText">✨ Genera la storia</span>
-          <span id="btnLoader" class="hidden">Sto scrivendo…</span>
-        </button>
+        <div class="generate-btns">
+          <button type="submit" id="submitBtn" class="btn-generate-main">
+            <span id="btnText">✨ Genera anteprima gratuita</span>
+            <span id="btnLoader" class="hidden">Sto scrivendo…</span>
+          </button>
+          <button type="button" id="submitFullBtn" class="btn-generate-full hidden"
+                  title="Genera la storia completa (Premium)">
+            💎 Genera storia completa
+          </button>
+        </div>
       </form>
 
       <!-- Storia generata -->
@@ -91,6 +97,31 @@
         </div>
 
         <div id="storyOutput" class="story-output"></div>
+
+        <!-- Unlock section (shown after preview) -->
+        <div id="unlockSection" class="unlock-section hidden">
+          <div class="unlock-blur">
+            <p>…il vento portò via il cappello di <span id="unlockChar"></span>, e dall'altra parte della collina
+            brillava una luce misteriosa. Cosa c'era là dentro? E come avrebbe fatto
+            a tornare a casa in tempo per la nanna?</p>
+          </div>
+          <div class="unlock-cta">
+            <div class="unlock-label">
+              <span class="unlock-icon">🔒</span>
+              <div>
+                <strong>Sblocca il finale della storia</strong>
+                <p>Scopri come va a finire l'avventura di <span class="unlock-char-name"></span></p>
+              </div>
+            </div>
+            <button id="unlockBtn" class="btn-unlock">
+              Continua la storia — <strong id="unlockPrice">€0.99</strong>
+            </button>
+            <p class="unlock-note">Pagamento sicuro · Una tantum · Nessun abbonamento</p>
+          </div>
+        </div>
+
+        <!-- Continuation (shown after payment) -->
+        <div id="continuationOutput" class="story-output continuation-output hidden"></div>
       </section>
     </main>
   </div>
@@ -144,14 +175,31 @@
     /* ── Refs ── */
     Auth.init();
 
-    // Show/hide save button based on premium status
-    window.addEventListener('authchange', updateSaveBtn);
-    updateSaveBtn();
+    // Show/hide premium controls based on auth state
+    window.addEventListener('authchange', updatePremiumUI);
+    updatePremiumUI();
 
-    function updateSaveBtn() {
-      const saveBtn = document.getElementById('saveBtn');
-      if (Auth.user?.is_premium) saveBtn.classList.remove('hidden');
-      else saveBtn.classList.add('hidden');
+    function updatePremiumUI() {
+      const saveBtn     = document.getElementById('saveBtn');
+      const fullBtn     = document.getElementById('submitFullBtn');
+      const isPremium   = Auth.user?.is_premium;
+      saveBtn.classList.toggle('hidden', !isPremium);
+      fullBtn.classList.toggle('hidden', !isPremium);
+      document.getElementById('btnText').textContent = isPremium
+        ? '✨ Genera storia' : '✨ Genera anteprima gratuita';
+    }
+
+    // Handle return from Stripe one-shot payment
+    const urlParams  = new URLSearchParams(location.search);
+    const seguitoId  = urlParams.get('seguito');
+    const stripeSession = urlParams.get('session');
+    if (seguitoId && stripeSession) {
+      history.replaceState({}, '', '/');
+      // Show the story section immediately and stream the continuation
+      document.getElementById('storySection').classList.remove('hidden');
+      document.getElementById('storyOutput').innerHTML =
+        '<p class="story-loading">🌙 Ricaricamento storia…</p>';
+      loadContinuation(seguitoId, stripeSession);
     }
 
     const form          = document.getElementById('storyForm');
@@ -179,6 +227,15 @@
     let childInteressi = '';
     let storyLang = 'Italiano';
 
+    /* ── Full story (Premium shortcut) ── */
+    document.getElementById('submitFullBtn').addEventListener('click', () => {
+      currentMode = 'full';
+      form.requestSubmit();
+    });
+
+    let currentMode = 'preview';  // 'preview' | 'full'
+    let currentPreviewId = null;
+
     /* ── Story generation ── */
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -198,7 +255,11 @@
       };
 
       fullText = '';
+      currentPreviewId = null;
       storyOutput.innerHTML = '';
+      document.getElementById('continuationOutput').innerHTML = '';
+      document.getElementById('continuationOutput').classList.add('hidden');
+      document.getElementById('unlockSection').classList.add('hidden');
       storySection.classList.remove('hidden');
       storySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
       submitBtn.disabled = true;
@@ -207,8 +268,12 @@
       setAudioBtns('idle');
       document.getElementById('pubSuccess').classList.add('hidden');
 
+      const isPreview = currentMode === 'preview' && !Auth.user?.is_premium;
+      currentMode = 'preview';  // reset
+
       try {
-        const res = await fetch('/genera', {
+        const endpoint = isPreview ? '/genera/anteprima' : '/genera';
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -223,7 +288,11 @@
             if (!line.startsWith('data: ')) continue;
             const data = line.slice(6);
             if (data === '[DONE]') break;
-            try { const { text } = JSON.parse(data); fullText += text; storyOutput.innerHTML = marked.parse(fullText); } catch (_) {}
+            try {
+              const parsed = JSON.parse(data);
+              if (parsed.text)       { fullText += parsed.text; storyOutput.innerHTML = marked.parse(fullText); }
+              if (parsed.preview_id) { currentPreviewId = parsed.preview_id; showUnlockSection(); }
+            } catch (_) {}
           }
         }
       } catch {
@@ -350,6 +419,73 @@
         document.getElementById('pubError').classList.remove('hidden');
       }
     });
+
+    /* ── Unlock / Episode flow ── */
+    function showUnlockSection() {
+      const sec = document.getElementById('unlockSection');
+      sec.classList.remove('hidden');
+      document.getElementById('unlockChar').textContent = childName || 'il protagonista';
+      document.querySelectorAll('.unlock-char-name').forEach(el => el.textContent = childName || 'il protagonista');
+      sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    document.getElementById('unlockBtn').addEventListener('click', async () => {
+      if (!currentPreviewId) return;
+      const btn = document.getElementById('unlockBtn');
+      btn.disabled = true; btn.textContent = 'Reindirizzamento a pagamento…';
+      try {
+        const res = await fetch(`/pagamento/sblocca/${currentPreviewId}`, { method: 'POST' });
+        if (!res.ok) throw new Error();
+        const { checkout_url } = await res.json();
+        window.location.href = checkout_url;
+      } catch {
+        btn.disabled = false;
+        btn.innerHTML = 'Continua la storia — <strong>€0.99</strong>';
+        alert('Errore nel pagamento. Riprova.');
+      }
+    });
+
+    async function loadContinuation(previewId, sessionId) {
+      const storyOut  = document.getElementById('storyOutput');
+      const contOut   = document.getElementById('continuationOutput');
+      storyOut.innerHTML = '<p class="story-loading">🌙 Caricamento storia…</p>';
+      contOut.classList.add('hidden');
+
+      // Stream continuation
+      const res = await fetch(`/genera/seguito/${previewId}?session_id=${sessionId}`);
+      if (!res.ok) {
+        storyOut.innerHTML = '<p class="error">Pagamento non verificato. Contatta il supporto.</p>';
+        return;
+      }
+
+      // Retrieve original preview text from first SSE chunk (server sends preview_md implicitly)
+      // Actually we just stream the continuation and append it
+      storyOut.innerHTML = '';
+      contOut.classList.remove('hidden');
+      document.getElementById('storySection').classList.remove('hidden');
+      document.getElementById('storySection').scrollIntoView({ behavior: 'smooth' });
+
+      let contText = '';
+      const reader  = res.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        for (const line of decoder.decode(value).split('\n')) {
+          if (!line.startsWith('data: ')) continue;
+          const data = line.slice(6);
+          if (data === '[DONE]') break;
+          try {
+            const { text } = JSON.parse(data);
+            if (text) { contText += text; contOut.innerHTML = marked.parse(contText); }
+          } catch (_) {}
+        }
+      }
+
+      // Show action toolbar for the full story
+      document.getElementById('storySection').querySelector('.story-toolbar').classList.remove('hidden');
+      fullText = contText;  // so copy/print/audio work on the continuation
+    }
 
     /* ── TTS ── */
     const synth = window.speechSynthesis;
